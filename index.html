@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field PDF Reader v1.4.2</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%231f6feb%22/%3E%3Ctext x=%228%22 y=%2212%22 font-size=%2210%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22Arial%22%3EP%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="toolbar">
+  <div class="tb-group">
+    <label class="btn primary" title="Open one or more PDFs (Ctrl+O)">
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple hidden>Open PDF
+    </label>
+    <span id="fileName" class="filename">No file open</span>
+  </div>
+  <div class="tb-group">
+    <button id="prevPage" class="btn icon" title="Previous page (PgUp)">&#9650;</button>
+    <input id="pageInput" class="page-input" type="text" value="0" aria-label="Page number">
+    <span id="pageCount" class="muted">/ 0</span>
+    <button id="nextPage" class="btn icon" title="Next page (PgDn)">&#9660;</button>
+  </div>
+  <div class="tb-group">
+    <button id="zoomOut" class="btn icon" title="Zoom out (Ctrl -)">&minus;</button>
+    <select id="zoomSelect" title="Zoom">
+      <option value="fitw">Fit width</option>
+      <option value="fitp">Fit page</option>
+      <option value="0.5">50%</option><option value="0.75">75%</option>
+      <option value="1">100%</option><option value="1.5">150%</option>
+      <option value="2">200%</option><option value="3">300%</option><option value="4">400%</option>
+      <option value="custom" hidden>—</option>
+    </select>
+    <button id="zoomIn" class="btn icon" title="Zoom in (Ctrl +)">+</button>
+  </div>
+  <div class="tb-group ocr-group">
+    <button id="settingsBtn" class="btn icon" title="Settings for reading text in pictures">&#9881;</button>
+  </div>
+  <div id="ocrProgress" class="ocr-progress" hidden>
+    <div class="bar"><div id="ocrBar"></div></div>
+    <span id="ocrText" class="small"></span>
+    <button id="ocrCancel" class="btn small danger" title="Stop reading pictures. Finished pages are kept.">Stop</button>
+  </div>
+</header>
+<div id="doctabs" class="doctabs" hidden></div>
+
+<div id="settingsPanel" class="popover" hidden>
+  <h3>Reading text in pictures</h3>
+  <label><input type="checkbox" id="optAutoOcr" checked> Automatically read pictures in every PDF I open</label>
+  <label>Picture render scale
+    <select id="optScale"><option value="2">2x (faster)</option><option value="3" selected>3x (small drawing text)</option><option value="4">4x (tiny text, slow)</option></select>
+  </label>
+  <label>Page layout
+    <select id="optPsm"><option value="11" selected>Drawing / scattered labels</option><option value="3">Document / paragraphs</option></select>
+  </label>
+  <label>Pages to read at once
+    <select id="optWorkers"><option value="auto" selected>Automatic (fits this computer)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+  </label>
+  <label>Pages that already have text
+    <select id="optTextMode"><option value="regions" selected>Read only the pictures on them (fast)</option><option value="whole">Read the whole page (slow)</option></select>
+  </label>
+  <label><input type="checkbox" id="optVector" checked> Also read drawing-heavy pages that have very little text</label>
+  <p class="muted small">Changing these only affects pages read from now on. Saved results stay on this computer, per file and setting.</p>
+  <button id="clearCacheBtn" class="btn small">Clear saved picture text</button>
+  <span id="cacheInfo" class="muted small"></span>
+  <p id="cacheSize" class="muted small cache-size">Saved picture text: …</p>
+  <p class="muted small cache-size">PDFs not opened in 90 days are forgotten automatically.</p>
+</div>
+
+<main id="layout">
+  <aside id="sidebar">
+    <nav class="tabs">
+      <button class="tab active" data-tab="searchTab">Search</button>
+      <button class="tab" data-tab="thumbsTab">Pages</button>
+    </nav>
+    <section id="searchTab" class="tabpane active">
+      <div class="search-box">
+        <input id="searchInput" type="search" placeholder="Search text and pictures…" autocomplete="off" spellcheck="false">
+        <div class="search-buttons">
+          <button id="newSearchBtn" class="btn">New search</button>
+          <button id="refineBtn" class="btn primary" disabled title="Search for a new term only inside the current results">Search within results</button>
+        </div>
+        <div class="search-opts">
+          <label title="Match upper/lower case exactly"><input type="checkbox" id="optCase"> Match case</label>
+          <label title="Only whole words (TB2 won't match TB21)"><input type="checkbox" id="optWord"> Whole word</label>
+          <label title="In text read from pictures, treat look-alike characters as equal: 0/O, 1/I/l, 5/S, 8/B, 2/Z"><input type="checkbox" id="optLook"> Look-alike characters (0/O, 1/I, 5/S…)</label>
+        </div>
+        <div class="search-opts">
+          <label for="optSearchIn">Search in:</label>
+          <select id="optSearchIn" title="Search only the PDF you are viewing, or every PDF open in this tab"><option value="doc">This PDF</option><option value="all">All open PDFs</option></select>
+        </div>
+        <div class="search-opts">
+          <label for="optScope">Refine within:</label>
+          <select id="optScope">
+            <option value="page">Same page</option>
+            <option value="line">Same line</option>
+            <option value="near">Nearby on page</option>
+          </select>
+          <select id="optRadius" title="How close counts as nearby" hidden>
+            <option value="36">½ inch</option><option value="72" selected>1 inch</option>
+            <option value="144">2 inch</option><option value="288">4 inch</option>
+          </select>
+        </div>
+        <div class="search-opts"><label title="When a result is small, zoom in so it is readable"><input type="checkbox" id="optAutoZoom" checked> Zoom in on small results</label></div>
+        <p class="hint muted small">Enter = search within results (new search if none). Ctrl+Enter = new search.</p>
+      </div>
+      <div id="crumbs" class="crumbs"></div>
+      <div id="resultSummary" class="summary muted small"></div>
+      <div class="hit-nav" id="hitNav" hidden>
+        <button id="prevHit" class="btn small" title="Previous result (Shift+F3)">&#9650; Prev</button>
+        <button id="nextHit" class="btn small" title="Next result (F3)">Next &#9660;</button>
+      </div>
+      <ol id="results" class="results"></ol>
+    </section>
+    <section id="thumbsTab" class="tabpane">
+      <div id="thumbs" class="thumbs"></div>
+    </section>
+  </aside>
+  <section id="viewer" tabindex="0">
+    <div id="emptyState" class="empty">
+      <div>
+        <h2>Open PDFs or drop them here</h2>
+        <p>Text in pictures is read automatically, and every search can be narrowed step by step.</p>
+        <p class="muted small">Everything runs in this browser. Files never leave this computer.</p>
+      </div>
+    </div>
+    <div id="pages"></div>
+    <div id="docLoading" class="docloading" hidden>
+      <div class="dl-card">
+        <div class="spinner big"></div>
+        <h2 id="dlName"></h2>
+        <div id="dlStage" class="dl-stage"></div>
+        <div class="bar"><div id="dlBar"></div></div>
+        <p id="dlNote" class="muted small"></p>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="dropOverlay" hidden><div>Drop PDF to open</div></div>
+<div id="toast" hidden></div>
+<script>
+if (location.protocol === 'file:') document.addEventListener('DOMContentLoaded', function () {
+  document.getElementById('emptyState').innerHTML = '<div><h2>Start the reader with Start-PDF-Reader.bat</h2><p>Browsers block this app when index.html is opened directly from a folder.</p><p>Close this tab, then double-click <b>Start-PDF-Reader.bat</b> in the same folder. It opens the reader at http://localhost:8765.</p></div>';
+});
+</script>
+<script src="vendor/tesseract/tesseract.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

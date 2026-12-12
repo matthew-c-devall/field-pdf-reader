@@ -1,0 +1,100 @@
+FIELD PDF READER  v1.4.2 (Dec 7, 2026)
+=======================================
+
+START IT (Windows)
+  1. Unzip the whole folder somewhere, e.g. Documents\pdf-reader.
+  2. Double-click  Start-PDF-Reader.bat
+     A small black window opens and your browser opens http://localhost:8765
+     Leave the black window open while you work. Close it to stop.
+  3. Click "Open PDF" (you can select several files at once) or drag one or more PDFs onto
+     the window.
+
+  Opening index.html directly does NOT work (browsers block it). Always use the .bat.
+  If Windows SmartScreen asks about the .bat: More info > Run anyway.
+  Nothing is uploaded. The server only answers this computer, and the app needs no internet.
+
+  If you already used v1, your saved picture-text results carry over. You do not need to
+  re-read pages you already finished.
+
+MORE THAN ONE PDF AT A TIME (new in v1.3)
+  - Open several PDFs in the same tab. Each one gets a tab under the toolbar. Click a tab to
+    switch, click x (or middle-click) to close it, + to open another. Alt+Left / Alt+Right
+    move between them. Opening a file that is already open just switches to it.
+  - Each PDF remembers its own place, zoom and search.
+  - "Search in" (left panel): "This PDF" or "All open PDFs". With All open PDFs, results are
+    grouped by PDF (name and number of hits). Click a result to jump to that PDF, page and
+    highlight. Refine, whole word, look-alike and the text/picture tags all work across PDFs.
+  - Reading pictures runs one PDF after another in the background; you can keep reading any
+    PDF while it runs. Tabs show "Reading pictures" while a PDF is being read.
+  - Only the PDF you are looking at keeps its page images in memory; the others are released
+    and redrawn when you switch back. Very large PDFs open together still use real memory
+    for their text, so close ones you are done with.
+
+OPENING SEVERAL LARGE PDFs (new in v1.4.1)
+  - When you open or drop several PDFs at once, all their tabs appear right away, in the
+    order you picked them. The first one is shown. The PDFs are then loaded one after
+    another in the background.
+  - Each tab shows what is happening to that PDF, with a small spinner:
+      Waiting                   not started yet (another PDF is loading first)
+      Opening file              reading the file and checking whether it is already open
+      Loading pages             preparing the pages (count shown in the progress strip)
+      Reading text              reading the text on each page
+      Checking saved pictures   looking for picture text saved earlier
+      Reading pictures          reading text inside pictures in the background
+      (checkmark)               ready
+  - While the PDF you are looking at is still loading, the page area shows a loading card
+    with its name, the step and a progress bar. The progress strip under the toolbar shows
+    the same step with counts, e.g. "Reading text 1,200 of 2,721", and how many PDFs are
+    waiting. You can click any tab, or close a tab, while it is waiting or loading.
+  - While pictures are being read, the strip shows the picture-reading progress and Stop
+    as before, and adds the loading step at the end if a PDF is still loading.
+  - If you search while a PDF is still loading, the results say so, e.g.
+    "Results so far - 12 results on 5 pages - 2 PDFs are still loading, results will update".
+
+READING TEXT IN PICTURES (automatic since v1.4)
+  - Every PDF you open is read for text inside pictures by itself, in the background. There is
+    nothing to click. The PDF you are looking at goes first; others follow in the order opened.
+  - Pages that were already read (including pages saved by earlier versions) are skipped.
+  - You can read, scroll and search while it runs. Results fill in as pages finish.
+  - Pages with no text layer (scans, image drawings) are read whole. On pages that already
+    have text, only the pictures (screenshots, photos, scanned diagrams) are read. Pages with
+    no pictures are skipped in a blink. This is MUCH faster for big manuals.
+  - Drawings made of lines (vector diagrams) are not pictures and are not read, unless the
+    page has very little text and lots of lines; then the whole page is read.
+  - The progress strip under the toolbar shows page X of Y, a recent-average s/page and about
+    how long is left. "Stop" ends the reading; finished pages are kept. Close the PDF and open
+    it again to read the rest. Closing a PDF's tab drops its waiting pages from the line.
+  - Results are saved on this computer, so reopening the same file is instant.
+  - Gear button: turn automatic reading off, render scale (3x default for small drawing text),
+    drawing vs document layout, "Read the whole page (slow)" for text pages, and how many pages
+    to read at once.
+
+SAVED PICTURE TEXT AND AUTOMATIC CLEANUP (new in v1.4.2)
+  - Text read from pictures is saved in the browser on this computer, so reopening the same
+    PDF later does not read it again.
+  - Saved picture text of PDFs that have not been opened for 90 days is forgotten
+    automatically. This check runs quietly when the reader starts. For PDFs saved by earlier
+    versions, the date the pages were read counts as the last time opened.
+  - Gear button: under "Clear saved picture text" you can see how much space the saved
+    picture text uses, e.g. "Saved picture text: 2.2 MB for 1 PDF (2,380 pages)".
+    "Clear saved picture text" deletes all of it.
+
+NESTED SEARCH
+  - Type a term, press Ctrl+Enter (or "New search").
+  - Type another term, press Enter (or "Search within results") to search only inside
+    the current results.
+  - "Refine within": Same page / Same line / Nearby on page (1/2" to 4").
+  - The chain shows as  24V > breaker > TB2 . Click any step to go back to it, x removes
+    the last one.
+  - "text" = from the PDF text layer, "picture" = read from a picture on the page.
+  - "Look-alike characters (0/O, 1/I, 5/S…)" treats 0/O, 1/I/l, 5/S, 8/B, 2/Z as equal
+    in text read from pictures (CAT5E often reads as CATSE).
+  - The orange highlight on the page follows the letters of a word, including in Times and other
+    proportional fonts.
+  - Click a result to jump there. F3 / Shift+F3 = next / previous result.
+
+KEYS  Ctrl+O open, Ctrl+F search box, Ctrl +/- or Ctrl+wheel zoom, Alt+PgUp/PgDn page.
+
+Files: index.html, app.js, app.css, serve.ps1 (launcher server), serve.py (optional,
+same thing for Python), vendor\ (pdf.js 4.10.38 and tesseract.js 5.1.1 with English
+data, Apache-2.0 licensed, included for offline use).
