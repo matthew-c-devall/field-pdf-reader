@@ -1,4 +1,4 @@
-FIELD PDF READER  v1.4.2 (Dec 7, 2026)
+FIELD PDF READER  v1.4.3 (Dec 15, 2026)
 =======================================
 
 START IT (Windows)
@@ -79,11 +79,40 @@ SAVED PICTURE TEXT AND AUTOMATIC CLEANUP (new in v1.4.2)
     picture text uses, e.g. "Saved picture text: 2.2 MB for 1 PDF (2,380 pages)".
     "Clear saved picture text" deletes all of it.
 
+SAME SECTION (new in v1.4.3)
+  - Manuals are organised in sections, and two terms in the same section often sit on
+    different pages. "Same section" matches results that fall in the same section of the PDF,
+    even when they are on different pages.
+  - Sections come from the PDF's bookmarks (the outline / table of contents in the left pane
+    of other PDF viewers). Each bookmark starts a section at its page and its place on the page.
+    A section ends where the next bookmark starts, so with nested bookmarks (1 > 1.1 > 1.1.1)
+    the smallest one counts: results in 1.1.1 and in 1.1.2 are in different sections.
+  - It is the DEFAULT for "Refine within" whenever the PDF has usable bookmarks. For a PDF
+    without bookmarks (or whose bookmarks do not point to at least two different pages) the
+    reader uses "Same page" exactly like before. This is decided for each PDF, also with
+    several PDFs open and "Search in: All open PDFs".
+  - Under "Refine within" a short line tells you what is in effect, for example
+    "Same section (from bookmarks)" or "No bookmarks found, using page options (same page)".
+    The result list shows the section name next to the page number.
+  - If you pick another option yourself (Same page, Same line, Nearby, Within N pages), the
+    reader uses it for every PDF and the line says "Your choice: ...". It is remembered.
+  - "Within N pages" (1, 2 by default, 3, 5 or 10): results match when they are at most N
+    pages apart in the same PDF, ignoring bookmarks.
+  - When a PDF is opened the reader looks for the bookmarks first (tab and progress strip
+    say "Finding sections 120 of 965"); this takes well under a second for large manuals.
+  - Limits: bookmarks that do not point anywhere are skipped. Results before the first
+    bookmark use the same page. When a bookmark does not say where on the page the section
+    starts, the whole page counts as that section. Text pages that are rotated count from
+    the top of the page. Scans without bookmarks have no sections.
+  - Earlier saved setting: if "Same page" was just the old default it moves to
+    "Same section". "Same line" and "Nearby" choices stay as they were.
+
 NESTED SEARCH
   - Type a term, press Ctrl+Enter (or "New search").
   - Type another term, press Enter (or "Search within results") to search only inside
     the current results.
-  - "Refine within": Same page / Same line / Nearby on page (1/2" to 4").
+  - "Refine within": Same section / Same page / Same line / Nearby on page (1/2" to 4") /
+    Within N pages (new in v1.4.3, see below).
   - The chain shows as  24V > breaker > TB2 . Click any step to go back to it, x removes
     the last one.
   - "text" = from the PDF text layer, "picture" = read from a picture on the page.
@@ -98,3 +127,12 @@ KEYS  Ctrl+O open, Ctrl+F search box, Ctrl +/- or Ctrl+wheel zoom, Alt+PgUp/PgDn
 Files: index.html, app.js, app.css, serve.ps1 (launcher server), serve.py (optional,
 same thing for Python), vendor\ (pdf.js 4.10.38 and tesseract.js 5.1.1 with English
 data, Apache-2.0 licensed, included for offline use).
+
+CHANGES
+  v1.4.3  "Same section" refine option (from PDF bookmarks) is the default for PDFs that
+          have them; "Within N pages" option; note on which mode is in effect; section name
+          shown in the results list. PDFs without bookmarks behave exactly as in v1.4.2.
+  v1.4.2  Saved picture text of PDFs not opened for 90 days is forgotten automatically;
+          size of the saved text shown under the gear button.
+  v1.4.1  All tabs appear at once when several PDFs are opened; visible loading steps.
+  v1.4    Automatic picture reading; Windows installer.

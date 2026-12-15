@@ -120,3 +120,8 @@ select,input[type=text],input[type=search]{font:inherit;border:1px solid var(--l
 @keyframes indet{0%{background-position:-40% 0}100%{background-position:140% 0}}
 .ocr-progress.loading{background:#f3f7fc}
 .cache-size{margin:6px 0 0}
+
+/* v1.4.3: refine-scope note */
+.scope-note{margin:-2px 0 6px;color:#2e6b34;font-size:12px}
+.scope-note.fallback{color:#8a6100}
+.res-page{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

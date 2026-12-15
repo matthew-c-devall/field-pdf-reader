@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 // Several PDFs can be open at once. `S` always points at the document being viewed; every document keeps its own
 // pages, zoom, scroll position and (for "This PDF" searches) its own search chain.
 let docSeq = 0;
-function mkDoc(name) { return { id: ++docSeq, name, doc: null, hash: null, pages: [], zoom: 1, zoomMode: 'fitw', current: 1, chain: [], activeHit: null, scrollTop: 0, status: 'opening', closed: false, pagesEl: null, thumbsEl: null, io: null, tio: null }; }
+function mkDoc(name) { return { id: ++docSeq, name, doc: null, hash: null, pages: [], zoom: 1, zoomMode: 'fitw', current: 1, chain: [], activeHit: null, scrollTop: 0, status: 'opening', closed: false, sections: null, secState: 'pending', secInfo: null, pagesEl: null, thumbsEl: null, io: null, tio: null }; }
 let S = mkDoc('');                       // placeholder until a PDF is open
 const docs = [];                         // open documents, in tab order
 const G = { chain: [], activeHit: null };// search chain used when the scope is "All open PDFs"
@@ -22,9 +22,12 @@ const scopePages = () => (allMode() ? docs.flatMap((d) => d.pages) : S.pages);
 Object.defineProperty(window, '__S', { get: () => S }); window.__docs = docs;
 const stats = { ocrPages: [] }; window.__stats = stats;
 
-const settings = Object.assign({ autoOcr: true, scale: 3, psm: 11, workers: 'auto', case: false, word: false, look: true, scope: 'page', radius: 72, textMode: 'regions', vectorFallback: true, searchAll: false },
+const settings = Object.assign({ autoOcr: true, scale: 3, psm: 11, workers: 'auto', case: false, word: false, look: true, scope: 'section', pages: 2, radius: 72, textMode: 'regions', vectorFallback: true, searchAll: false },
   JSON.parse(localStorage.getItem('fpr.settings') || '{}'));
-if (settings.sv !== 2) { settings.sv = 2; settings.workers = 'auto'; }   // v1.2: worker count is chosen from this computer's cores unless set again
+if (!(settings.sv >= 2)) settings.workers = 'auto';   // v1.2: worker count is chosen from this computer's cores unless set again
+// v1.4.3: "Same section" is the default refine scope. A saved "page" is the old default (it cannot be told apart from a choice), so it moves to the new default.
+if (!(settings.sv >= 3)) { if (!settings.scope || settings.scope === 'page') settings.scope = 'section'; }
+settings.sv = 3;   // v1.2: worker count is chosen from this computer's cores unless set again
 function saveSettings() { localStorage.setItem('fpr.settings', JSON.stringify(settings)); }
 
 // ---------- small utils ----------
@@ -238,7 +241,7 @@ const isPdfFile = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
 // v1.4.1: every dropped/selected file gets its tab right away ("Waiting"), then the files are loaded one after another in
 // the background. Each document reports its stage (Waiting / Opening / Loading pages / Reading text / Checking saved pictures)
 // with a count, shown in its tab, in the page area (when it is the one being viewed) and in the progress strip.
-const LOAD_STAGES = { waiting: 'Waiting', opening: 'Opening file', pages: 'Loading pages', text: 'Reading text', saved: 'Checking saved pictures' };
+const LOAD_STAGES = { waiting: 'Waiting', opening: 'Opening file', pages: 'Loading pages', sections: 'Finding sections', text: 'Reading text', saved: 'Checking saved pictures' };
 const yieldUI = () => new Promise((r) => setTimeout(r, 0));
 const fmtN = (n) => n.toLocaleString('en-US');
 const loadQueue = []; let loadRunning = false;
@@ -308,6 +311,8 @@ async function loadDoc(D) {
   D.zoomMode = settings.zoomMode || 'fitw'; D.zoom = zoomFor(D, D.zoomMode);
   buildPageEls(D); buildThumbs(D); sizePages(D);
   if (S === D) { $('pageCount').textContent = '/ ' + D.pages.length; $('pageInput').value = 1; syncZoomSelect(); observeThumbs(D); rerenderVisible(); }
+  await findSections(D);                                   // v1.4.3: bookmarks -> sections (quick; shows "Finding sections")
+  if (D.closed) return;
   setLoad(D, 'text', 0, n);
   tick = performance.now();
   for (let i = 0; i < D.pages.length; i++) {
@@ -331,6 +336,88 @@ async function loadDoc(D) {
   D.status = 'ready'; updateLoadUI(); refreshSearch();
   window.__loaded = true;
 }
+// ---------- v1.4.3: sections from the PDF's bookmarks ----------
+// The outline (bookmarks) is flattened in reading order. Each bookmark that points to a page starts a section at its page and
+// vertical position; the section ends where the next bookmark starts (a later bookmark of the same level or higher, or the first
+// child of a nested one). So a hit belongs to the FINEST section: the last bookmark that starts at or before it.
+// Bookmarks without a usable destination are skipped (their children still count). A PDF has "discernible sections" when at least
+// two bookmarks resolve to at least two different pages.
+const SEC_TOL = 4;                                          // points: a bookmark's top is often a little above its heading line
+async function resolveDest(D, it, n) {
+  let dest = it.dest;
+  if (typeof dest === 'string') dest = await D.doc.getDestination(dest);
+  if (!Array.isArray(dest) || !dest.length) return null;
+  const ref = dest[0]; let idx;
+  if (typeof ref === 'number') idx = ref;
+  else if (ref && typeof ref === 'object') idx = await D.doc.getPageIndex(ref);
+  else return null;
+  if (!(idx >= 0 && idx < n)) return null;
+  const t = dest[1] && dest[1].name; let left = 0, top = null;
+  if (t === 'XYZ') { left = dest[2]; top = dest[3]; } else if (t === 'FitH' || t === 'FitBH') top = dest[2]; else if (t === 'FitR') top = dest[5];
+  let y = 0;
+  if (typeof top === 'number') {
+    const page = await D.doc.getPage(idx + 1); const vp = page.getViewport({ scale: 1 });
+    if (!vp.rotation) { const pt = vp.convertToViewportPoint(typeof left === 'number' ? left : 0, top); y = Math.max(0, pt[1]); }   // rotated pages: use the top of the page
+  }
+  return { page: idx + 1, y };
+}
+async function findSections(D) {
+  D.secState = 'pending'; D.sections = null; D.secInfo = { bookmarks: 0, used: 0, missing: 0, ms: 0 }; const t0 = performance.now();
+  let outline = null;
+  setLoad(D, 'sections', 0, 0);
+  try { outline = await D.doc.getOutline(); } catch (e) { outline = null; }
+  if (D.closed) return;
+  if (!outline || !outline.length) { D.secState = 'none'; updateScopeNote(); return; }
+  const flat = [];
+  (function walk(items, lvl) { for (const it of items) { flat.push({ it, lvl }); if (it.items && it.items.length) walk(it.items, lvl + 1); } })(outline, 1);
+  D.secInfo.bookmarks = flat.length;
+  const n = D.doc.numPages, found = [];
+  setLoad(D, 'sections', 0, flat.length);
+  let tick = performance.now();
+  for (let i = 0; i < flat.length; i++) {
+    if (D.closed) return;
+    const { it, lvl } = flat[i];
+    let r = null;
+    try { r = await resolveDest(D, it, n); } catch (e) { r = null; }
+    if (r) found.push({ page: r.page, y: r.y, title: String(it.title || '').trim(), level: lvl, order: i }); else D.secInfo.missing++;
+    if (performance.now() - tick > 80 || i === flat.length - 1) { setLoad(D, 'sections', i + 1, flat.length); await yieldUI(); tick = performance.now(); }
+  }
+  found.sort((a, b) => a.page - b.page || a.y - b.y || a.order - b.order);
+  D.secInfo.used = found.length; D.secInfo.ms = Math.round(performance.now() - t0);
+  if (found.length >= 2 && new Set(found.map((f) => f.page)).size >= 2) { D.sections = found; D.secState = 'ready'; } else D.secState = 'none';
+  if (Q.chain.length) scheduleRefresh();
+  updateScopeNote();
+}
+const hasSections = (d) => !!(d && d.secState === 'ready' && d.sections);
+// index of the finest section holding a point (page number, y in page points from the top), or -1
+function sectionAt(d, page, y) {
+  const a = d.sections; let lo = 0, hi = a.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; const e = a[m]; if (e.page < page || (e.page === page && e.y <= y + SEC_TOL)) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+const hitSection = (h) => (hasSections(h.d) ? sectionAt(h.d, h.page, h.box ? h.box[1] : 0) : -1);
+// what a refine level really does for one PDF: 'section' | 'page' | 'line' | 'near' | 'pages'
+function effScope(scope, d) { return scope === 'section' ? (hasSections(d) ? 'section' : 'page') : scope; }
+function sectionTitle(h) { const i = hitSection(h); return i >= 0 ? h.d.sections[i].title : ''; }
+// one sentence for the Refine panel: which mode is in effect for the PDF in view (or for every open PDF)
+function scopeNoteText() {
+  const sc = settings.scope, list = allMode() ? docs.filter((d) => !d.closed) : (S.doc || S.pagesEl ? [S] : []);
+  if (!list.length) return '';
+  const pend = list.filter((d) => d.secState === 'pending' && d.status !== 'ready' && !d.closed);
+  if (sc === 'section') {
+    if (pend.length === list.length) return 'Looking for bookmarks…';
+    const withS = list.filter(hasSections), without = list.filter((d) => !hasSections(d) && d.secState !== 'pending');
+    if (list.length === 1) return withS.length ? 'Same section (from bookmarks)' : 'No bookmarks found, using page options (same page)';
+    const parts = [];
+    if (withS.length) parts.push(`same section in ${withS.length} PDF${withS.length === 1 ? '' : 's'} (from bookmarks)`);
+    if (without.length) parts.push(`same page in ${without.length} PDF${without.length === 1 ? '' : 's'} (no bookmarks found)`);
+    if (pend.length) parts.push(`${pend.length} still being checked`);
+    const t = parts.join('; '); return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const names = { page: 'same page', line: 'same line', near: `nearby on page (${settings.radius / 72} in)`, pages: `within ${settings.pages} page${settings.pages === 1 ? '' : 's'}` };
+  return 'Your choice: ' + (names[sc] || sc);
+}
+function updateScopeNote() { const el = $('scopeNote'); if (!el) return; const t = scopeNoteText(); el.textContent = t; el.hidden = !t; el.classList.toggle('fallback', /No bookmarks|same page in/.test(t) && settings.scope === 'section'); }
 // text for a document's load stage, e.g. "Reading text 1200 of 2721"
 function loadText(D) {
   const label = LOAD_STAGES[D.status] || 'Loading';
@@ -384,7 +471,7 @@ function closeDoc(D) {
   if (wasLoading) toast(`Closed ${D.name} while it was loading.`);
 }
 function showEmpty() {
-  $('emptyState').hidden = false; $('fileName').textContent = 'No file open'; $('fileName').title = ''; document.title = 'Field PDF Reader v1.4.2';
+  $('emptyState').hidden = false; $('fileName').textContent = 'No file open'; $('fileName').title = ''; document.title = 'Field PDF Reader v1.4.3';
   $('pageCount').textContent = '/ 0'; $('pageInput').value = 0; renderChain(); renderResults(); $('thumbs').scrollTop = 0;
 }
 // Switch the viewer to another open PDF. The one we leave gives back its page and thumbnail canvases.
@@ -392,7 +479,7 @@ function switchDoc(D) {
   if (!D || S === D || D.closed) return;
   if (S.pagesEl) { S.scrollTop = $('viewer').scrollTop; S.viewW = $('viewer').clientWidth; releaseDocMemory(S); S.pagesEl.classList.add('hidden'); S.thumbsEl.classList.add('hidden'); }
   S = D; D.pagesEl.classList.remove('hidden'); D.thumbsEl.classList.remove('hidden');
-  $('emptyState').hidden = true; $('fileName').textContent = D.name; $('fileName').title = D.name; document.title = D.name + ' - Field PDF Reader v1.4.2';
+  $('emptyState').hidden = true; $('fileName').textContent = D.name; $('fileName').title = D.name; document.title = D.name + ' - Field PDF Reader v1.4.3';
   $('pageCount').textContent = '/ ' + (D.doc ? D.doc.numPages : D.pages.length); $('pageInput').value = D.current;
   if (D.pages.length) {
     if (['fitw', 'fitp'].includes(D.zoomMode)) { const z = zoomFor(D, D.zoomMode); if (D.viewW && D.viewW !== $('viewer').clientWidth && Math.abs(z - D.zoom) > 0.001) { D.scrollTop *= z / D.zoom; D.zoom = z; sizePages(D); } }
@@ -851,7 +938,16 @@ function computeChain() {
   for (const lvl of Q.chain) {
     let hits = findHits(lvl);
     if (prev) {
-      if (lvl.scope === 'page') { const pg = new Set(prev.map(pageKey)); hits = hits.filter((h) => pg.has(pageKey(h))); }
+      if (lvl.scope === 'section') {
+        // same section (PDFs with bookmarks) - a hit outside every section, or in a PDF without usable bookmarks, uses the same page
+        const key = (h) => { const i = hitSection(h); return i >= 0 ? 's' + h.d.id + ':' + i : 'p' + pageKey(h); };
+        const ks = new Set(prev.map(key)); hits = hits.filter((h) => ks.has(key(h)));
+      }
+      else if (lvl.scope === 'pages') {
+        const N = lvl.pages || 2, by = new Map(); for (const h of prev) { if (!by.has(h.d.id)) by.set(h.d.id, new Set()); by.get(h.d.id).add(h.page); }
+        hits = hits.filter((h) => { const st = by.get(h.d.id); if (!st) return false; for (let k = -N; k <= N; k++) if (st.has(h.page + k)) return true; return false; });
+      }
+      else if (lvl.scope === 'page') { const pg = new Set(prev.map(pageKey)); hits = hits.filter((h) => pg.has(pageKey(h))); }
       else if (lvl.scope === 'line') { const ls = new Set(prev.map((h) => h.line.id)); hits = hits.filter((h) => ls.has(h.line.id)); }
       else { const by = new Map(); for (const h of prev) { const k = pageKey(h); if (!by.has(k)) by.set(k, []); by.get(k).push(h.box); }
         hits = hits.filter((h) => (by.get(pageKey(h)) || []).some((b) => rectGap(b, h.box) <= lvl.radius)); }
@@ -861,7 +957,7 @@ function computeChain() {
 }
 function doSearch(refine) {
   const term = $('searchInput').value.trim(); if (!term || !docs.length) return;
-  const lvl = { term, case: $('optCase').checked, word: $('optWord').checked, look: $('optLook').checked, scope: settings.scope, radius: +settings.radius, hits: [] };
+  const lvl = { term, case: $('optCase').checked, word: $('optWord').checked, look: $('optLook').checked, scope: settings.scope, radius: +settings.radius, pages: +settings.pages, hits: [] };
   if (refine && Q.chain.length) Q.chain.push(lvl); else { lvl.scope = null; Q.chain = [lvl]; }
   $('searchInput').value = ''; Q.activeHit = null; refreshSearch();
   const last = Q.chain[Q.chain.length - 1]; if (last.hits.length) selectHit(0);
@@ -876,13 +972,20 @@ function refreshSearch() {
   for (const p of old.keys()) drawHighlights(p); for (const p of hitIdx.keys()) if (!old.has(p)) drawHighlights(p);
 }
 const curHits = () => (Q.chain.length ? Q.chain[Q.chain.length - 1].hits : []);
-const scopeLabel = (l) => (l.scope === 'page' ? 'page' : l.scope === 'line' ? 'line' : l.scope === 'near' ? `≤${l.radius / 72}"` : '');
+function scopeLabel(l) {
+  if (l.scope === 'section') { const ds = allMode() ? docs : [S]; return ds.some(hasSections) ? (ds.every(hasSections) ? 'section' : 'section/page') : 'page'; }
+  return l.scope === 'page' ? 'page' : l.scope === 'line' ? 'line' : l.scope === 'near' ? `≤${l.radius / 72}"` : l.scope === 'pages' ? `±${l.pages} pg` : '';
+}
+function scopeDesc(l) {
+  if (l.scope === 'section') { const ds = allMode() ? docs : [S]; return ds.some(hasSections) ? 'the same section (from the PDF\'s bookmarks; a PDF without bookmarks uses the same page)' : 'the same page (no bookmarks found)'; }
+  return l.scope === 'near' ? `nearby (${l.radius / 72} in)` : l.scope === 'pages' ? `${l.pages} page${l.pages === 1 ? '' : 's'} of each other` : 'the same ' + l.scope;
+}
 function renderChain() {
   const c = $('crumbs'); c.innerHTML = '';
   Q.chain.forEach((l, i) => {
     if (i) { const s = document.createElement('span'); s.className = 'crumb-sep'; s.textContent = '›'; c.appendChild(s); }
     const b = document.createElement('button'); b.className = 'crumb' + (i === Q.chain.length - 1 ? ' current' : '');
-    b.title = i ? `Refined within ${l.scope === 'near' ? 'nearby (' + l.radius / 72 + ' in)' : 'same ' + l.scope}. Click to go back to this level.` : 'Click to go back to this level';
+    b.title = i ? `Refined within ${scopeDesc(l)}. Click to go back to this level.` : 'Click to go back to this level';
     b.innerHTML = (i ? `<span class="scope">${scopeLabel(l)}</span>` : '') + esc(l.term) + `<span class="cnt">${l.hits.length}</span>`;
     b.onclick = () => { Q.chain = Q.chain.slice(0, i + 1); Q.activeHit = null; refreshSearch(); };
     c.appendChild(b);
@@ -891,7 +994,7 @@ function renderChain() {
     if (Q.chain.length > 1) { const x = document.createElement('button'); x.className = 'crumb-x'; x.title = 'Remove last term'; x.textContent = '×'; x.onclick = () => { Q.chain.pop(); Q.activeHit = null; refreshSearch(); }; c.appendChild(x); }
     const cl = document.createElement('button'); cl.className = 'crumb-clear'; cl.textContent = 'Clear'; cl.onclick = () => { Q.chain = []; Q.activeHit = null; refreshSearch(); }; c.appendChild(cl);
   }
-  $('refineBtn').disabled = !Q.chain.length;
+  $('refineBtn').disabled = !Q.chain.length; updateScopeNote();
   $('searchInput').placeholder = Q.chain.length ? `Search within "${Q.chain.map((l) => l.term).join(' › ')}"…` : 'Search text and pictures…';
 }
 function nearbyText(h) {
@@ -925,7 +1028,7 @@ function renderResults() {
   const MAX = 600; let lastPage = 0, lastDoc = null;
   hits.slice(0, MAX).forEach((h, i) => {
     if (allMode() && h.d !== lastDoc) { const li = document.createElement('li'); li.className = 'res-doc'; li.innerHTML = `<span class="rdn">${esc(h.d.name)}</span><span class="rdc">${perDoc.get(h.d)} hit${perDoc.get(h.d) === 1 ? '' : 's'}</span>`; ol.appendChild(li); lastDoc = h.d; lastPage = 0; }
-    if (h.page !== lastPage) { const li = document.createElement('li'); li.className = 'res-page'; li.textContent = 'Page ' + h.page; ol.appendChild(li); lastPage = h.page; }
+    if (h.page !== lastPage) { const li = document.createElement('li'); li.className = 'res-page'; const st = sectionTitle(h); li.textContent = 'Page ' + h.page + (st ? ' · ' + st : ''); if (st) li.title = 'Section: ' + st; ol.appendChild(li); lastPage = h.page; }
     const li = document.createElement('li'); li.className = 'res-hit'; li.dataset.idx = i;
     li.innerHTML = `<span class="badge ${h.source}">${h.source === 'ocr' ? 'picture' : 'text'}</span>${snippet(h)}${nearbyText(h)}`;
     li.onclick = () => selectHit(i); ol.appendChild(li);
@@ -977,14 +1080,16 @@ window.addEventListener('resize', () => { if (['fitw', 'fitp'].includes(S.zoomMo
 $('newSearchBtn').onclick = () => doSearch(false); $('refineBtn').onclick = () => doSearch(true);
 $('searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(!(e.ctrlKey || e.metaKey)); } });
 $('prevHit').onclick = () => selectHit(curHits().indexOf(Q.activeHit) - 1); $('nextHit').onclick = () => selectHit(curHits().indexOf(Q.activeHit) + 1);
-$('optCase').checked = settings.case; $('optLook').checked = settings.look; $('optWord').checked = settings.word; $('optScope').value = settings.scope; $('optRadius').value = String(settings.radius); $('optRadius').hidden = settings.scope !== 'near';
+$('optCase').checked = settings.case; $('optLook').checked = settings.look; $('optWord').checked = settings.word; $('optScope').value = settings.scope; $('optRadius').value = String(settings.radius); $('optRadius').hidden = settings.scope !== 'near'; $('optPages').value = String(settings.pages); $('optPages').hidden = settings.scope !== 'pages'; updateScopeNote();
 $('optLook').onchange = (e) => { settings.look = e.target.checked; saveSettings(); };
 $('optCase').onchange = (e) => { settings.case = e.target.checked; saveSettings(); };
 $('optWord').onchange = (e) => { settings.word = e.target.checked; saveSettings(); };
 $('optSearchIn').value = settings.searchAll ? 'all' : 'doc';
-$('optSearchIn').onchange = (e) => { settings.searchAll = e.target.value === 'all'; saveSettings(); refreshSearch(); };
-$('optScope').onchange = (e) => { settings.scope = e.target.value; $('optRadius').hidden = settings.scope !== 'near'; saveSettings(); };
-$('optRadius').onchange = (e) => { settings.radius = +e.target.value; saveSettings(); };
+$('optSearchIn').onchange = (e) => { settings.searchAll = e.target.value === 'all'; saveSettings(); refreshSearch(); updateScopeNote(); };
+function syncScopeUI() { $('optRadius').hidden = settings.scope !== 'near'; $('optPages').hidden = settings.scope !== 'pages'; updateScopeNote(); }
+$('optScope').onchange = (e) => { settings.scope = e.target.value; saveSettings(); syncScopeUI(); };
+$('optRadius').onchange = (e) => { settings.radius = +e.target.value; saveSettings(); updateScopeNote(); };
+$('optPages').onchange = (e) => { settings.pages = +e.target.value; saveSettings(); updateScopeNote(); };
 document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
   document.querySelectorAll('.tab,.tabpane').forEach((x) => x.classList.remove('active')); t.classList.add('active'); $(t.dataset.tab).classList.add('active');
 }));
@@ -1020,10 +1125,10 @@ $('viewer').addEventListener('wheel', (e) => { if (e.ctrlKey && S.doc) { e.preve
   const ping = () => { fetch('__ping', { cache: 'no-store' }).catch(() => {}); };
   setInterval(ping, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); }); ping();
 })();
-window.__openFile = openFile; window.__openFiles = openFiles; window.__switchDoc = (i) => switchDoc(docs[i]); window.__closeDoc = (i) => closeDoc(docs[i]); window.__cancelOcr = cancelOcr; window.__doSearch = (t, refine, scope) => { if (scope) { settings.scope = scope; $('optScope').value = scope; } $('searchInput').value = t; doSearch(refine); return Q.chain.map((l) => ({ term: l.term, scope: l.scope, hits: l.hits.length, pages: [...new Set(l.hits.map((h) => h.page))], docs: [...new Set(l.hits.map((h) => h.d.name))] })); };
+window.__openFile = openFile; window.__openFiles = openFiles; window.__switchDoc = (i) => switchDoc(docs[i]); window.__closeDoc = (i) => closeDoc(docs[i]); window.__cancelOcr = cancelOcr; window.__doSearch = (t, refine, scope, pages) => { if (scope) { settings.scope = scope; $('optScope').value = scope; } if (pages) { settings.pages = pages; $('optPages').value = String(pages); } syncScopeUI(); $('searchInput').value = t; doSearch(refine); return Q.chain.map((l) => ({ term: l.term, scope: l.scope, hits: l.hits.length, pages: [...new Set(l.hits.map((h) => h.page))], docs: [...new Set(l.hits.map((h) => h.d.name))] })); };
 window.__findPictureRegions = findPictureRegions;
 window.__setMode = (m) => { settings.textMode = m; }; window.__queue = (n) => queueOcr(n.map((k) => S.pages[k - 1]));
 
 window.__THR = THR;
 window.__CFG = CFG; window.__ocr = ocr;
-window.__cache = { summary: cacheSummary, cleanup: cleanupOldCache, refresh: refreshCacheInfo, touch: touchDocUsed, info: cleanup, maxAgeDays: CACHE_MAX_AGE_DAYS };
+window.__sections = (i) => { const d = docs[i]; return d && { state: d.secState, info: d.secInfo, list: d.sections && d.sections.map((x) => [x.page, Math.round(x.y), x.level, x.title]) }; }; window.__note = scopeNoteText; window.__cache = { summary: cacheSummary, cleanup: cleanupOldCache, refresh: refreshCacheInfo, touch: touchDocUsed, info: cleanup, maxAgeDays: CACHE_MAX_AGE_DAYS };
