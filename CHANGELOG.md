@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Offline launchers for macOS (`Start-PDF-Reader.command`) and Linux (`start-pdf-reader.sh`).
+- Cross-platform offline zip (`FieldPDFReader-Offline-macOS-Linux-Windows.zip`) so Windows, Mac, and Linux users can download and run the reader without the Windows installer.
+- `serve.py` handles a busy port, missing browser helpers, and Ctrl+C cleanly on macOS and Linux.
+
 ## v1.4.3 (Dec 15, 2026)
 - New refine option **Same section**. Sections come from the PDF's bookmarks (outline). Two matches count as the same section even when they are on different pages. The finest bookmark level is used; a section runs from its bookmark to the next bookmark at the same or a higher level.
 - New refine option **Within N pages** (1, 2, 3, 5 or 10; default 2).
