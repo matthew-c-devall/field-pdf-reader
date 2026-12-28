@@ -1,8 +1,14 @@
 FIELD PDF READER  v1.4.3 (Dec 15, 2026)
 =======================================
 
-START IT (Windows)
-  1. Unzip the whole folder somewhere, e.g. Documents\pdf-reader.
+START IT
+  Windows, macOS, and Linux can all run this reader offline. Pick the steps for your computer.
+  A zero-download browser version is also available at:
+    https://discussionsnetwork.co/field-pdf-reader.html
+
+  WINDOWS
+  1. Use the installer FieldPDFReader-Setup-1.4.3.exe, or unzip the portable offline zip
+     (FieldPDFReader-Offline-macOS-Linux-Windows.zip) somewhere, e.g. Documents\pdf-reader.
   2. Double-click  Start-PDF-Reader.bat
      A small black window opens and your browser opens http://localhost:8765
      Leave the black window open while you work. Close it to stop.
@@ -11,6 +17,26 @@ START IT (Windows)
 
   Opening index.html directly does NOT work (browsers block it). Always use the .bat.
   If Windows SmartScreen asks about the .bat: More info > Run anyway.
+
+  MACOS
+  1. Download FieldPDFReader-Offline-macOS-Linux-Windows.zip and unzip it.
+  2. Double-click  Start-PDF-Reader.command
+     A Terminal window opens and your browser opens http://localhost:8765
+     Leave the Terminal window open while you work. Close it to stop.
+  3. On the first run, macOS may block the file. Right-click Start-PDF-Reader.command,
+     choose Open, then confirm.
+  4. Python 3 is required. If it is missing, the launcher explains how to install it.
+
+  LINUX
+  1. Download FieldPDFReader-Offline-macOS-Linux-Windows.zip and unzip it.
+  2. Open a terminal in the unzipped folder and run:
+       ./start-pdf-reader.sh
+     or:  python3 serve.py
+  3. Your browser opens http://localhost:8765. If it does not, open that address yourself.
+     Leave the terminal open while you work. Press Ctrl+C to stop.
+  4. Python 3 is required. If the script is not executable after unzipping:
+       chmod +x start-pdf-reader.sh
+
   Nothing is uploaded. The server only answers this computer, and the app needs no internet.
 
   If you already used v1, your saved picture-text results carry over. You do not need to
@@ -124,9 +150,11 @@ NESTED SEARCH
 
 KEYS  Ctrl+O open, Ctrl+F search box, Ctrl +/- or Ctrl+wheel zoom, Alt+PgUp/PgDn page.
 
-Files: index.html, app.js, app.css, serve.ps1 (launcher server), serve.py (optional,
-same thing for Python), vendor\ (pdf.js 4.10.38 and tesseract.js 5.1.1 with English
-data, Apache-2.0 licensed, included for offline use).
+Files: index.html, app.js, app.css, serve.ps1 (Windows launcher server), serve.py
+(Python server for Windows, macOS, and Linux), Start-PDF-Reader.bat (Windows),
+Start-PDF-Reader.command (macOS), start-pdf-reader.sh (Linux), vendor\ (pdf.js
+4.10.38 and tesseract.js 5.1.1 with English data, Apache-2.0 licensed, included
+for offline use).
 
 CHANGES
   v1.4.3  "Same section" refine option (from PDF bookmarks) is the default for PDFs that

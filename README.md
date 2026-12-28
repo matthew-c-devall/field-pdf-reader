@@ -9,18 +9,47 @@ A fast, offline, local-only PDF reader built for large technical manuals, schema
 - **Automatic background OCR:** Reads text inside scanned pages, diagrams, and embedded screenshots automatically using bundled [Tesseract.js](https://github.com/naptha/tesseract.js) while you keep reading and searching. Results are cached locally in your browser (with automatic 90-day cleanup).
 - **100% local & offline:** Uses bundled [PDF.js](https://mozilla.github.io/pdf.js/) (4.10.38) and Tesseract.js (5.1.1) served only to `http://localhost:8765`.
 
-## Quick Start (Windows)
+## Download and run
 
-### Option 1: Windows Installer
-Download `FieldPDFReader-Setup-1.4.3.exe` from the [Releases](../../releases) page and run it.
+Pick the option that fits your computer. Windows, macOS, and Linux are all supported.
 
-### Option 2: Portable / From Source
+A zero-download browser version is also available at [https://discussionsnetwork.co/field-pdf-reader.html](https://discussionsnetwork.co/field-pdf-reader.html).
+
+### Windows
+
+**Installer:** Download `FieldPDFReader-Setup-1.4.3.exe` from the [Releases](../../releases) page and run it.
+
+**Portable offline zip:** Download `FieldPDFReader-Offline-macOS-Linux-Windows.zip` from [Releases](../../releases), unzip it, and double-click `Start-PDF-Reader.bat`. That launcher uses the built-in PowerShell server `serve.ps1`. `serve.py` is also included if you prefer Python.
+
+Your browser will open `http://localhost:8765`. Keep the console window open while using the app.
+
+### macOS
+
+1. Download `FieldPDFReader-Offline-macOS-Linux-Windows.zip` from [Releases](../../releases) and unzip it.
+2. Double-click `Start-PDF-Reader.command`.
+3. On the first run, macOS Gatekeeper may block the file. Right-click `Start-PDF-Reader.command`, choose **Open**, then confirm.
+4. Python 3 is required. If it is missing, the launcher explains how to install it.
+
+Your browser will open `http://localhost:8765`. Leave the Terminal window open while you work, and close it to stop.
+
+### Linux
+
+1. Download `FieldPDFReader-Offline-macOS-Linux-Windows.zip` from [Releases](../../releases) and unzip it.
+2. In a terminal, open the unzipped folder and run `./start-pdf-reader.sh` (or `python3 serve.py`).
+3. Python 3 is required. If the script is not executable after unzipping, run `chmod +x start-pdf-reader.sh`.
+
+Your browser will open `http://localhost:8765`. If it does not, open that address yourself. Leave the terminal open while you work, and press Ctrl+C to stop.
+
+### From this repository
+
 1. Clone this repository (or download and unzip the source).
-2. Double-click `Start-PDF-Reader.bat` (uses the built-in PowerShell server `serve.ps1`; `serve.py` is also included if you prefer Python).
-3. Your browser will open `http://localhost:8765`. Keep the console window open while using the app.
-4. Click **Open PDF** or drag and drop one or more PDF files onto the window.
+2. Start the reader with the launcher for your system:
+   - Windows: `Start-PDF-Reader.bat`
+   - macOS: `Start-PDF-Reader.command`
+   - Linux: `./start-pdf-reader.sh` or `python3 serve.py`
+3. Click **Open PDF** or drag and drop one or more PDF files onto the window.
 
-> **Note:** Opening `index.html` directly via `file://` will not work due to browser security restrictions. Always launch via `Start-PDF-Reader.bat`, `serve.ps1`, or `serve.py`.
+> **Note:** Opening `index.html` directly via `file://` will not work due to browser security restrictions. Always launch via the starter for your system, `serve.ps1`, or `serve.py`.
 
 ## Keyboard Shortcuts
 

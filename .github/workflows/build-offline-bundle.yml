@@ -1,0 +1,109 @@
+name: Build offline bundle
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Make launchers executable
+        run: chmod +x Start-PDF-Reader.command start-pdf-reader.sh scripts/build-offline-bundle.py
+
+      - name: Check launcher and server syntax
+        run: |
+          bash -n Start-PDF-Reader.command start-pdf-reader.sh
+          python3 -m py_compile serve.py scripts/build-offline-bundle.py
+
+      - name: Build offline zip
+        run: python3 scripts/build-offline-bundle.py
+
+      - name: Verify zip contents and executable bits
+        run: |
+          python3 - <<'PY'
+          import stat
+          import zipfile
+          from pathlib import Path
+
+          zip_path = Path("dist/FieldPDFReader-Offline-macOS-Linux-Windows.zip")
+          required = [
+              "FieldPDFReader/index.html",
+              "FieldPDFReader/app.js",
+              "FieldPDFReader/app.css",
+              "FieldPDFReader/app.ico",
+              "FieldPDFReader/serve.py",
+              "FieldPDFReader/serve.ps1",
+              "FieldPDFReader/Start-PDF-Reader.bat",
+              "FieldPDFReader/Start-PDF-Reader.command",
+              "FieldPDFReader/start-pdf-reader.sh",
+              "FieldPDFReader/README.txt",
+              "FieldPDFReader/LICENSE",
+              "FieldPDFReader/vendor/pdfjs/pdf.min.mjs",
+              "FieldPDFReader/vendor/tesseract/tesseract.min.js",
+          ]
+          executables = [
+              "FieldPDFReader/Start-PDF-Reader.command",
+              "FieldPDFReader/start-pdf-reader.sh",
+          ]
+          with zipfile.ZipFile(zip_path) as zf:
+              names = set(zf.namelist())
+              missing = [name for name in required if name not in names]
+              if missing:
+                  raise SystemExit("Zip is missing: " + ", ".join(missing))
+              for name in executables:
+                  mode = (zf.getinfo(name).external_attr >> 16) & 0o777
+                  if not (mode & 0o111):
+                      raise SystemExit(f"{name} is not executable in the zip (mode {oct(mode)})")
+          print(f"Verified {zip_path} ({zip_path.stat().st_size} bytes)")
+          PY
+
+      - name: Serve extracted bundle and check HTTP 200
+        run: |
+          rm -rf /tmp/fpr-offline
+          mkdir -p /tmp/fpr-offline
+          unzip -q dist/FieldPDFReader-Offline-macOS-Linux-Windows.zip -d /tmp/fpr-offline
+          test -x /tmp/fpr-offline/FieldPDFReader/Start-PDF-Reader.command
+          test -x /tmp/fpr-offline/FieldPDFReader/start-pdf-reader.sh
+          python3 /tmp/fpr-offline/FieldPDFReader/serve.py 8765 --no-browser &
+          pid=$!
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS -o /tmp/fpr-index.html -w "%{http_code}" http://127.0.0.1:8765/ | grep -q 200; then
+              grep -q "Field PDF Reader" /tmp/fpr-index.html
+              kill "$pid"
+              wait "$pid" || true
+              echo "Served index.html with HTTP 200"
+              exit 0
+            fi
+            sleep 0.3
+          done
+          kill "$pid" || true
+          echo "Server did not return HTTP 200 for index.html" >&2
+          exit 1
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FieldPDFReader-Offline-macOS-Linux-Windows
+          path: dist/FieldPDFReader-Offline-macOS-Linux-Windows.zip
+          if-no-files-found: error
+
+      - name: Attach zip to GitHub Release when the release exists
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/FieldPDFReader-Offline-macOS-Linux-Windows.zip --clobber
+            echo "Attached offline zip to release ${GITHUB_REF_NAME}"
+          else
+            echo "No GitHub Release exists yet for ${GITHUB_REF_NAME}; zip is available as a workflow artifact."
+          fi
